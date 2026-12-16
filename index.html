@@ -890,34 +890,29 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     WA_DISPLAY: "+54 9 11 7609-3508",
     // Mensaje que ya viene escrito en los botones generales de WhatsApp
     WA_DEFAULT_MESSAGE: "Hola! Quiero cotizar un plan de Omint.",
-    // URL del webhook (n8n, GoHighLevel, etc.) que recibe cada consulta apenas se completa el formulario. Si está vacío, el contacto solo llega si la persona toca el botón de WhatsApp
-    LEAD_WEBHOOK: "https://numet.app.n8n.cloud/webhook/tuopcion-lead",
-    // Webhook entrante de GoHighLevel (sub-cuenta Tu Opción en Coberturas). Cada consulta se manda acá y a LEAD_WEBHOOK; dejá vacío el que no uses
-    GHL_WEBHOOK: "https://services.leadconnectorhq.com/hooks/tfNNUL1KcEPWAzRtrHHx/webhook-trigger/5e22ad05-c768-40f8-a1ea-5984a6a3f912"
+
+
   };
   /* ========================================================================== */
-  var WA = CONFIG.WA_NUMBER, LEAD_WEBHOOK = CONFIG.LEAD_WEBHOOK, GHL_WEBHOOK = CONFIG.GHL_WEBHOOK;
+  var WA = CONFIG.WA_NUMBER;
   var ORIGEN = "landing-omint", MARCA = "Omint";
   var $ = function(s){return document.querySelector(s)};
-  var $$ = function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+  var $ = function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
   var state = {promo:""};
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  /* ---------- Google Ads: conversiones ----------
-     Cuando crees las acciones de conversión de Omint en Google Ads, reemplazá las dos etiquetas.
-     Mientras empiecen con "ETIQUETA_" no se envía nada. */
-  var ADS_ID = "AW-18586822679";
-  var ADS_LABEL_FORM = "ETIQUETA_LEAD_OMINT_FORM";   /* Lead Omint - Formulario */
-  var ADS_LABEL_WA   = "5qflCMTNrrwdEJfQ8Z5F";       /* Lead Omint - WhatsApp (conversión principal) */
+  /* Acciones de la cuenta actual. La etiqueta base ya carga mediante GTM-TC328878. */
+  var ADS_ID = "AW-18636691028";
+  var ADS_LABEL_FORM = "kAIXCLS0jc0dENSs1bZF";
+  var ADS_LABEL_WA = "CjptCMeS780dENSs1bZF";
   function adsConv(label){
     try{
-      if(!label || label.indexOf("ETIQUETA_")===0 || typeof gtag!=="function") return;
-      gtag("event","conversion",{send_to:ADS_ID+"/"+label});
+      if(typeof gtag==="function") gtag("event","conversion",{send_to:ADS_ID+"/"+label});
     }catch(err){}
   }
 
   function waLink(text){ return "https://wa.me/"+WA+(text?"?text="+encodeURIComponent(text):""); }
-  $$("[data-wa]").forEach(function(a){ a.href = waLink(CONFIG.WA_DEFAULT_MESSAGE); });
+  $("[data-wa]").forEach(function(a){ a.href = waLink(CONFIG.WA_DEFAULT_MESSAGE); });
   if(CONFIG.WA_DISPLAY){ var sh=$("#waShow"); if(sh) sh.textContent=" WhatsApp: "+CONFIG.WA_DISPLAY; }
 
   /* ---------- Formulario ---------- */
@@ -1025,21 +1020,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     d.resumen="Consulta desde la landing de "+d.marca+"\n\n"+filas.filter(function(f){return f[1]}).map(function(f){return f[0]+": "+f[1]}).join("\n");
     return d;
   }
-  function post(url, data){
+  function sendLead(data){
     var body=new URLSearchParams();
     Object.keys(data).forEach(function(k){ body.append(k, data[k]==null?"":data[k]) });
-    var ctl=window.AbortController ? new AbortController() : null;
-    var timer=setTimeout(function(){ if(ctl) ctl.abort() }, 8000);
-    return fetch(url,{method:"POST",mode:"no-cors",body:body,keepalive:true,signal:ctl?ctl.signal:undefined})
-      .then(function(){ clearTimeout(timer); return true })
-      .catch(function(){ clearTimeout(timer); return false });
-  }
-  /* Envía el contacto a GoHighLevel y a LEAD_WEBHOOK a la vez. Resuelve true si salió al menos a uno. */
-  function sendLead(data){
-    var urls=[GHL_WEBHOOK, LEAD_WEBHOOK].filter(Boolean);
-    if(!urls.length) return Promise.resolve(false);
-    return Promise.all(urls.map(function(u){ return post(u, data) }))
-      .then(function(r){ return r.some(Boolean) });
+    return fetch("/api/omint-lead",{
+      method:"POST",body:body,credentials:"same-origin",cache:"no-store"
+    }).then(function(response){
+      if(!response.ok) return false;
+      return response.json().then(function(result){return result.saved===true});
+    }).catch(function(){return false});
   }
   var sending=false;
   $("#lead").addEventListener("submit", function(e){
@@ -1051,9 +1040,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     /* Solo cuenta como conversión si es público objetivo: hasta 55 años, CABA/GBA y no socio de Omint */
     var calificado = val("edad")!=="Más de 55" && val("zona")!=="Otra zona" && val("cob")!=="Ya soy socio de Omint";
     state.noCalif = !calificado;
-    if(!$("#hp").value && calificado) adsConv(ADS_LABEL_FORM);
-    window.dataLayer=window.dataLayer||[];
-    window.dataLayer.push({event:"generate_lead",marca:MARCA,linea:val("interes")||"sin_definir",aporte:radio("sit"),para:radio("who"),zona:val("zona"),promo:state.promo||"ninguna",calificado:calificado?"si":"no"});
     var data={calificado:calificado?"si":"no",nombre:val("nombre"),telefono:val("tel"),email:val("mail"),aporte:radio("sit"),para:radio("who"),edad:val("edad"),
       zona:val("zona"),cobertura_actual:val("cob"),linea:val("interes"),promo:state.promo,mensaje:msg,
       pagina:location.href.split("?")[0],fecha:new Date().toISOString(),origen:ORIGEN};
@@ -1062,8 +1048,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     var btn=document.querySelector('#lead button[type="submit"]'), label=btn.innerHTML;
     sending=true; btn.disabled=true; btn.textContent="Enviando…";
     /* campo trampa: si un bot lo completa, parece que todo salió bien pero no se guarda nada */
-    var job = $("#hp").value ? Promise.resolve(true) : sendLead(data);
+    var esBot = Boolean($("#hp").value);
+    var job = esBot ? Promise.resolve(true) : sendLead(data);
     job.then(function(saved){
+      if(saved && !esBot && calificado){
+        window.dataLayer=window.dataLayer||[];
+        window.dataLayer.push({event:"omint_lead_confirmed"});
+        adsConv(ADS_LABEL_FORM);
+      }
       sending=false; btn.disabled=false; btn.innerHTML=label;
       $("#doneTitle").textContent = saved ? "¡Listo, "+first+"!" : "Último paso, "+first;
       $("#doneLead").textContent = saved
@@ -1088,14 +1080,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   }
 
   /* ---------- Planes: elegir y filtrar ---------- */
-  $$(".pick").forEach(function(b){
+  $(".pick").forEach(function(b){
     b.addEventListener("click", function(){ $("#interes").value=b.getAttribute("data-line"); toForm(); });
   });
-  $$(".chip").forEach(function(c){
+  $(".chip").forEach(function(c){
     c.addEventListener("click", function(){
       var f=c.getAttribute("data-f");
-      $$(".chip").forEach(function(x){ x.setAttribute("aria-pressed", x===c?"true":"false") });
-      $$("#lines [data-for]").forEach(function(l){
+      $(".chip").forEach(function(x){ x.setAttribute("aria-pressed", x===c?"true":"false") });
+      $("#lines [data-for]").forEach(function(l){
         var tags=(l.getAttribute("data-for")||"").split(" ");
         l.setAttribute("data-dim", f!=="all" && tags.indexOf(f)<0 ? "true":"false");
       });
@@ -1103,10 +1095,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   });
 
   /* ---------- Promos: tocar y carrusel ---------- */
-  $$(".promo").forEach(function(p){
+  $(".promo").forEach(function(p){
     p.addEventListener("click", function(){ state.promo=p.getAttribute("data-promo"); toForm(); });
   });
-  var track=$("#track"), dots=$$("#dots i");
+  var track=$("#track"), dots=$("#dots i");
   function step(){ var c=track.querySelector(".promo"); return c ? c.getBoundingClientRect().width+18 : 300 }
   $("#prev").addEventListener("click", function(){ track.scrollBy({left:-step(),behavior:reduce?"auto":"smooth"}) });
   $("#nextp").addEventListener("click", function(){ track.scrollBy({left:step(),behavior:reduce?"auto":"smooth"}) });
@@ -1116,7 +1108,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   }, {passive:true});
 
   /* ---------- Cartilla por zona ---------- */
-  var tabs=$$(".ztab"), zonaSel="CABA";
+  var tabs=$(".ztab"), zonaSel="CABA";
   tabs.forEach(function(t){
     t.addEventListener("click", function(){
       tabs.forEach(function(x){ var on=x===t; x.setAttribute("aria-selected", on?"true":"false"); $("#"+x.getAttribute("aria-controls")).hidden=!on; });
@@ -1162,7 +1154,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* ---------- Medición: clic en cualquier botón de WhatsApp ---------- */
   document.addEventListener("click", function(e){
     var a=e.target.closest && e.target.closest('a[href^="https://wa.me/"]');
-    if(a){ window.dataLayer=window.dataLayer||[]; window.dataLayer.push({event:"whatsapp_click",marca:MARCA,origen:a.id||"enlace"}); if(!state.noCalif) adsConv(ADS_LABEL_WA); }
+    if(a){ window.dataLayer=window.dataLayer||[]; window.dataLayer.push({event:"omint_whatsapp_click"}); if(!state.noCalif) adsConv(ADS_LABEL_WA); }
   });
 })();
 </script>
